@@ -54,7 +54,7 @@ def _upload_text(client, store_id, name, content):
         data={"store_id": store_id},
         files={"file": (name, content.encode() if isinstance(content, str) else content, "text/plain")},
     )
-    assert resp.status_code == 201
+    assert resp.status_code == 201, resp.text
     return resp.json()
 
 
