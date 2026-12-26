@@ -28,7 +28,8 @@ os.environ.setdefault("LOCUS_UPLOAD_DIR", tempfile.mkdtemp(prefix="locus-test-up
 
 import pytest
 
-from backend.app.database import Base, engine
+from backend.app.database import Base, SessionLocal, engine
+from backend.app.models import StoredFile
 
 DB_FILE = "test_locus.db"
 UPLOAD_DIR = os.environ["LOCUS_UPLOAD_DIR"]
@@ -46,6 +47,14 @@ def reset_database():
     Base.metadata.create_all(bind=engine)
     yield
     Base.metadata.drop_all(bind=engine)
+
+
+@pytest.fixture
+def empty_library():
+    """Remove files left by earlier tests, for tests that search the whole library."""
+    with SessionLocal() as db:
+        db.query(StoredFile).delete()
+        db.commit()
 
 
 def pytest_sessionfinish(session, exitstatus):

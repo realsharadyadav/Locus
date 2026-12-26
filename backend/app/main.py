@@ -268,6 +268,11 @@ def _index_stored_file(db: Session, stored_file: StoredFile) -> None:
     db.commit()
 
 
+# Uploads that have bytes on disk but no database row yet. The startup dead-file sweep runs
+# beside live requests and would otherwise delete them as orphans.
+_UPLOADS_IN_PROGRESS: set[str] = set()
+
+
 def _startup_maintenance():
     """Catch-up work after a restart: refresh tabular profiles, index what is unindexed.
 
@@ -336,7 +341,7 @@ def _startup_maintenance():
             disk_files = []
         for disk_file in disk_files:
             try:
-                if not disk_file.is_file():
+                if not disk_file.is_file() or disk_file.name in _UPLOADS_IN_PROGRESS:
                     continue
                 extracted_text = stored_text.get(disk_file.name)
                 # Delete when there is no row at all (orphan) or the row's text is already
@@ -710,34 +715,38 @@ async def upload_file(store_id: int = Form(...), file: UploadFile = File(...), d
     if extension not in SUPPORTED_EXTENSIONS:
         raise HTTPException(status_code=415, detail="Supported files: XLSX, XLSM, CSV, TSV, TXT, MD, PDF, DOCX, JSON, HTML and source code")
     stored_name = f"{uuid4().hex}{extension}"
-    stored_path = UPLOAD_DIR / stored_name
-    upload_limit_mb = _effective_upload_limit_mb(db)
-    max_upload_bytes = upload_limit_mb * 1024 * 1024
-    size = 0
-    with stored_path.open("wb") as destination:
-        while chunk := await file.read(1024 * 1024):
-            size += len(chunk)
-            if size > max_upload_bytes:
-                destination.close()
-                stored_path.unlink(missing_ok=True)
-                raise HTTPException(status_code=413, detail=f"Files must be {upload_limit_mb} MB or smaller")
-            destination.write(chunk)
+    _UPLOADS_IN_PROGRESS.add(stored_name)
     try:
-        text = await asyncio.to_thread(extract_text_from_path, file.filename or stored_name, stored_path)
-    except Exception as exception:
+        stored_path = UPLOAD_DIR / stored_name
+        upload_limit_mb = _effective_upload_limit_mb(db)
+        max_upload_bytes = upload_limit_mb * 1024 * 1024
+        size = 0
+        with stored_path.open("wb") as destination:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > max_upload_bytes:
+                    destination.close()
+                    stored_path.unlink(missing_ok=True)
+                    raise HTTPException(status_code=413, detail=f"Files must be {upload_limit_mb} MB or smaller")
+                destination.write(chunk)
+        try:
+            text = await asyncio.to_thread(extract_text_from_path, file.filename or stored_name, stored_path)
+        except Exception as exception:
+            stored_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=422, detail=f"Could not read this file: {exception}")
+        stored_file = StoredFile(name=file.filename or stored_name, stored_name=stored_name, content_type=file.content_type or "application/octet-stream", size=size, extracted_text=text, store_id=store_id)
+        db.add(stored_file)
+        db.commit()
+        db.refresh(stored_file)
+        await asyncio.to_thread(_index_stored_file, db, stored_file)
+        # The extracted text was committed to the DB before indexing even ran (it is set in the
+        # StoredFile constructor above), so the raw upload is dead weight now — whether indexing
+        # succeeded or failed, nothing will ever read these bytes back off disk. Unconditional.
         stored_path.unlink(missing_ok=True)
-        raise HTTPException(status_code=422, detail=f"Could not read this file: {exception}")
-    stored_file = StoredFile(name=file.filename or stored_name, stored_name=stored_name, content_type=file.content_type or "application/octet-stream", size=size, extracted_text=text, store_id=store_id)
-    db.add(stored_file)
-    db.commit()
-    db.refresh(stored_file)
-    await asyncio.to_thread(_index_stored_file, db, stored_file)
-    # The extracted text was committed to the DB before indexing even ran (it is set in the
-    # StoredFile constructor above), so the raw upload is dead weight now — whether indexing
-    # succeeded or failed, nothing will ever read these bytes back off disk. Unconditional.
-    stored_path.unlink(missing_ok=True)
-    db.refresh(stored_file)
-    return stored_file
+        db.refresh(stored_file)
+        return stored_file
+    finally:
+        _UPLOADS_IN_PROGRESS.discard(stored_name)
 
 
 @app.delete("/api/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
