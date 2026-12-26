@@ -15,6 +15,7 @@ from backend.app.database import SessionLocal
 from backend.app.main import app
 from backend.app.models import Collection, StoredFile
 import backend.app.main as main_module
+from backend.app.vector_store import active_embedding_model
 
 
 def _add_file(name: str, status: str = "pending", chunks: int = 0) -> int:
@@ -35,7 +36,7 @@ def _add_file(name: str, status: str = "pending", chunks: int = 0) -> int:
             extracted_text="hello",
             embedding_status=status,
             embedding_backend="local",
-            embedding_model="local-hash-embedding-v1",
+            embedding_model=active_embedding_model(),
             embedding_chunks=chunks,
         )
         db.add(stored)

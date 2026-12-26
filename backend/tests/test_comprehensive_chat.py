@@ -218,6 +218,7 @@ class TestLightModeDirectChat:
             resp = c.post("/api/chat/stream", json={"question": "a", "reasoning_mode": "light", "file_ids": []})
             assert resp.status_code == 422
 
+    @pytest.mark.usefixtures("empty_library")
     def test_light_multiple_files_selects_top_excerpts(self, monkeypatch):
         captured = {}
         def fake_answer(question, plan, evidence, history, model, allow_general_knowledge, guidance, notify=lambda d: None, on_token=None):
@@ -285,6 +286,7 @@ class TestLightModeFileBased:
             for name, excerpt in captured["evidence"]:
                 assert len(excerpt) <= 2201
 
+    @pytest.mark.usefixtures("empty_library")
     def test_light_no_general_knowledge_strict(self, monkeypatch):
         with TestClient(app) as c:
             r = chat(c, question="Explain recursion", reasoning_mode="light", allow_general_knowledge=False)

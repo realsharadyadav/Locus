@@ -462,6 +462,7 @@ def test_startup_sweep_deletes_dead_uploaded_files():
             db.commit()
 
 
+@pytest.mark.usefixtures("empty_library")
 def test_general_question_does_not_require_file_context(monkeypatch):
     captured = {}
 
@@ -493,6 +494,7 @@ def test_chat_only_searches_selected_files(monkeypatch):
         assert [source["name"] for source in result["sources"]] == ["chosen.txt"]
 
 
+@pytest.mark.usefixtures("empty_library")
 def test_greeting_uses_generic_pipeline(monkeypatch):
     calls = []
     monkeypatch.setattr("backend.app.main.enhance_question", lambda question, history, model: calls.append(question) or {"enhanced_question": question, "subquestions": [], "answer_format": "Clear answer", "supporting_details": [], "visualization": "none", "completeness_criteria": ["Answer"], "requires_full_relevant_files": False, "aggregation_operation": "none", "entity_type": None})
@@ -570,6 +572,7 @@ def test_thinking_mode_with_empty_selection_researches_the_web(monkeypatch):
         assert captured["force_web"] is True
 
 
+@pytest.mark.usefixtures("empty_library")
 def test_strict_mode_rejects_unsupported_question():
     with TestClient(app) as client:
         result = chat(client, question="Explain quantum gravity", allow_general_knowledge=False)

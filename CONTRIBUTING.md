@@ -15,4 +15,3 @@ npm run build
 ```
 
 Keep each pull request focused, and say what changed and why.
-If a test already fails on `main`, mention it in the pull request.
