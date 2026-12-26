@@ -104,3 +104,23 @@ def test_health_answers_while_the_sweep_is_still_running(monkeypatch):
         release.set()
 
     assert threads and threads[0] != "MainThread", f"indexing ran on {threads[0]}, not a worker"
+
+
+def test_sweep_leaves_an_upload_that_is_still_in_progress(monkeypatch):
+    """The sweep runs beside live requests; an upload has bytes on disk before it has a row."""
+    extract = main_module.extract_text_from_path
+
+    def sweep_then_extract(filename, path):
+        main_module._startup_maintenance()
+        return extract(filename, path)
+
+    monkeypatch.setattr(main_module, "STARTUP_MAINTENANCE", False)
+    with TestClient(app) as client:
+        store = client.post("/api/collections", json={"title": "Upload race"}).json()
+        monkeypatch.setattr(main_module, "extract_text_from_path", sweep_then_extract)
+        response = client.post(
+            "/api/files",
+            data={"store_id": store["id"]},
+            files={"file": ("race.txt", b"still uploading", "text/plain")},
+        )
+        assert response.status_code == 201, response.text
